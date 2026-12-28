@@ -143,7 +143,7 @@ button{cursor:pointer}
 .small-btn.danger:hover{background:#fff1f1;border-color:#f5d0d0;color:#d24d4d}
 
 .table-panel{padding:0;overflow:hidden}
-.table-tools{height:60px;padding:0 18px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.table-tools{min-height:58px;padding:12px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
 .search{height:34px;border:1px solid var(--line);border-radius:8px;display:flex;align-items:center;padding:0 10px;gap:7px;color:#aaa;width:280px}
 .search input{border:0;outline:0;width:100%;font-size:11px}
 .muted{color:#aaa9b5;font-size:11px}
@@ -457,3 +457,115 @@ dialog input.input-error{border-color:var(--red);box-shadow:0 0 0 3px #d94f4f18;
 .day-detail-info{min-width:0;flex:1}
 .day-detail-info b{display:block;font-size:12.5px;color:#2c2942}
 .day-detail-info small{display:block;font-size:11px;color:#7e7b91;margin-top:2px}
+
+/* Desktop defaults for new buttons */
+.top-pw-btn{display:none;height:30px;width:30px;border-radius:8px;border:1px solid var(--line);background:#fff;color:#5d5b70;font-size:13px;align-items:center;justify-content:center;flex:none}
+.cal-copy-btn{height:33px;padding:0 11px;border-radius:8px;border:1px solid #d7cef8;background:#f4f0ff;color:#5b49be;font-size:11px;font-weight:700}
+.cal-copy-btn:hover{background:#e9e2ff}
+
+/* Comprehensive Mobile & Tablet Responsive Overrides (placed last so they win cascade) */
+html,body{max-width:100%;overflow-x:hidden}
+.cal-copy-btn,.cal-nav-btn,.cal-today-btn{white-space:nowrap}
+@media(max-width:760px){
+  /* Clean 2-row topbar with zero overlap */
+  .topbar{height:auto;min-height:54px;padding:10px 12px;flex-wrap:wrap;gap:8px;align-items:center}
+  .crumb{flex:1 1 100%;display:flex;align-items:center;gap:6px;min-width:0;justify-content:space-between}
+  .crumb .sep,.crumb b{display:none}
+  .role-chip{flex:none;font-size:9.5px;padding:4px 7px}
+  .topbar-select{flex:1 1 auto;min-width:0;max-width:none;height:32px;font-size:11.5px}
+  .top-actions{flex:1 1 100%;display:flex;align-items:center;justify-content:space-between;gap:6px}
+  .top-actions .month-pill{flex:1 1 auto;justify-content:space-between;padding:2px 4px;height:34px}
+  .top-actions .month-pill span{min-width:0;font-size:12px}
+  .top-actions .today{display:none}
+  .top-pw-btn{display:inline-flex;height:34px;width:34px}
+  .top-logout-btn{height:34px;padding:0 10px;font-size:11px;white-space:nowrap;flex:none}
+
+  /* Bottom navigation bar tailored for 6 items on narrow screens */
+  .sidebar{height:auto;min-height:62px;padding:5px 4px calc(6px + env(safe-area-inset-bottom,0px));box-shadow:0 -4px 16px rgba(37,36,56,.06)}
+  .sidebar nav{display:flex;justify-content:space-between;align-items:stretch;gap:1px}
+  .nav-item{height:auto;min-height:50px;flex:1 1 0;min-width:0;padding:5px 2px;gap:3px;border-radius:10px;font-size:9.5px;line-height:1.15;text-align:center;justify-content:flex-start;align-items:center;flex-direction:column}
+  .nav-item .nav-icon{width:auto;font-size:16px;line-height:1.1}
+
+  /* Content padding above bottom nav */
+  .main{margin:0;padding-bottom:84px;min-width:0;max-width:100vw}
+  .content{padding:16px 12px 24px;max-width:100%}
+
+  /* Headings & action buttons wrap cleanly */
+  .heading-row{flex-direction:column;align-items:stretch;gap:10px;margin-bottom:16px}
+  .heading-row h1{font-size:22px;letter-spacing:-.5px;margin:4px 0}
+  .heading-row .sub{font-size:12px;line-height:1.45;max-width:none}
+  .heading-actions{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .heading-actions .button,.heading-actions .month-pill.large{width:100%;min-width:0;height:38px;padding:0 10px;font-size:11.5px;white-space:normal;text-align:center;line-height:1.2}
+  .heading-actions .month-pill.large{grid-column:1 / -1;justify-content:space-between}
+  .heading-actions #export-all-csv-btn{grid-column:1 / -1}
+
+  /* Report tabs stack nicely */
+  .report-tabs{display:grid;grid-template-columns:1fr;gap:7px;margin-bottom:12px}
+  .rtab{width:100%;height:auto;min-height:38px;padding:8px 12px;text-align:left;line-height:1.3}
+  #reports-period-note{margin-left:0 !important;font-size:11px}
+
+  /* Table tools never clip titles! */
+  .table-panel{overflow:hidden}
+  .table-tools{height:auto;padding:13px 14px;flex-direction:column;align-items:stretch;gap:10px}
+  .table-tools > div{min-width:0}
+  .table-tools b{display:block;font-size:13px;line-height:1.35}
+  .table-tools .export-link,.table-tools .small-btn{width:100%;justify-content:center;height:36px}
+  .table-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  th,td{padding:10px 12px;font-size:11.5px}
+
+  /* Stats cards clean 2x2 grid */
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .stat-card{padding:12px;min-height:110px}
+  .stat-top{align-items:flex-start;gap:6px;font-size:10.5px;line-height:1.25}
+  .stat-icon{width:26px;height:26px;font-size:12px;flex:none}
+  .stat-value{font-size:22px;margin-top:8px}
+  .stat-value.money{font-size:16px;margin-top:10px;word-break:break-word}
+  .stat-foot{font-size:10px;line-height:1.3}
+
+  /* Empty state / no class card */
+  .no-class-card{padding:16px;flex-direction:column;align-items:stretch;gap:12px}
+  .no-class-card .button{width:100%}
+
+  /* Class cards & session cards */
+  .classes-grid,.sessions-grid,.dashboard-grid{grid-template-columns:1fr;gap:12px}
+  .class-card{padding:15px}
+  .class-card-top{flex-wrap:wrap}
+  .class-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:8px 10px}
+  .class-metric b{font-size:12px;word-break:break-word}
+  .class-card-actions{flex-direction:column;align-items:stretch}
+  .class-card-actions > .small-btn{width:100%;justify-content:center}
+  .class-card-btns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+  .class-card-btns .small-btn{padding:0 6px;font-size:10.5px;justify-content:center}
+  .session-card{padding:12px;flex-wrap:wrap;gap:10px}
+  .session-row{flex-wrap:wrap;gap:8px}
+
+  /* Calendar toolbar & grid */
+  .calendar-panel{padding:12px}
+  .calendar-toolbar{flex-direction:column;align-items:stretch;gap:10px;margin-bottom:10px}
+  .cal-nav{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .cal-nav h2{grid-column:1 / -1;order:-1;font-size:16px;min-width:0}
+  .cal-nav-btn,.cal-today-btn,.cal-copy-btn{width:100%;height:34px;font-size:11px;padding:0 8px}
+  .cal-filters{display:grid;grid-template-columns:1fr;gap:6px}
+  .filter-select{width:100%;min-width:0;height:36px}
+  .cal-legend{flex-wrap:wrap;gap:8px;font-size:10.5px}
+  .board-head,.board-grid{gap:4px}
+  .board-cell{min-height:66px;padding:4px 3px;gap:3px;border-radius:8px}
+  .board-day-num{font-size:11px;width:20px;height:20px}
+  .cal-chip{padding:3px 4px;border-radius:5px;border-left-width:2px}
+  .cal-chip b{font-size:8.5px}
+  .cal-chip small,.board-add-hint{display:none}
+  .cal-more-btn{font-size:8.5px;padding:2px 3px}
+
+  /* Modals fit phone cleanly */
+  dialog,.wide-dialog{width:calc(100vw - 16px);max-width:100%;padding:18px 15px;border-radius:15px}
+  .form-row-2{grid-template-columns:1fr;gap:0}
+  .picker-top{flex-direction:column;align-items:stretch;gap:8px}
+  .picker-month-nav{justify-content:space-between}
+  .modal-actions{flex-wrap:wrap}
+  .modal-actions.split-actions{flex-direction:column;align-items:stretch}
+  .modal-actions.split-actions > div{display:grid !important;grid-template-columns:1fr 1fr;gap:6px}
+  .modal-actions .button{flex:1 1 auto;min-width:0}
+
+  /* Toast positioned neatly above topbar without blocking content */
+  .toast-stack:empty{display:none}.toast-stack{inset:10px 10px auto 10px;width:auto}
+}

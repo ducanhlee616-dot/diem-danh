@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=7">
+  <link rel="stylesheet" href="/style.css?v=8">
 </head>
 <body>
 
@@ -89,6 +89,7 @@
           <button type="button" onclick="shiftMonth(1)" title="Tháng sau">›</button>
         </div>
         <span class="today" id="today"></span>
+        <button type="button" class="top-pw-btn" onclick="openPasswordModal()" title="Đổi mật khẩu">🔑</button>
         <button type="button" class="top-logout-btn" onclick="doLogout()" title="Đăng xuất">Đăng xuất</button>
       </div>
     </header>
@@ -228,6 +229,7 @@
               <h2 id="cal-month-heading">Tháng 12 / 2026</h2>
               <button type="button" class="cal-nav-btn" onclick="shiftMonth(1)">Tháng sau ›</button>
               <button type="button" class="cal-today-btn" onclick="jumpThisMonth()">Tháng hiện tại</button>
+              <button type="button" class="cal-copy-btn" onclick="copyFromPrevMonth()" title="Tự động điền lịch học giống tháng trước cho tháng đang xem">↻ Chép lịch tháng trước</button>
             </div>
             <div class="cal-filters">
               <select id="cal-class-filter" class="filter-select" onchange="setCalendarClassFilter(this.value)"></select>
@@ -636,6 +638,6 @@
 </dialog>
 
 <div id="toast-stack" class="toast-stack" popover="manual"></div>
-<script src="/app.js?v=7"></script>
+<script src="/app.js?v=8"></script>
 </body>
 </html>

@@ -309,6 +309,41 @@ async function jumpThisMonth() {
   await refresh();
 }
 
+
+async function copyFromPrevMonth() {
+  if (!state.classes.length) {
+    toast('Chưa có lớp học nào để sao chép lịch.', 'info');
+    return;
+  }
+  const fromMonth = addMonths(state.currentMonth, -1);
+  const targetCid = state.calClassFilter ? Number(state.calClassFilter) : null;
+  const scopeText = targetCid
+    ? `lớp "${state.classes.find(c => c.id === targetCid)?.name || ''}"`
+    : `tất cả ${state.classes.length} lớp`;
+  const ok = await askConfirm({
+    title: 'Chép lịch học từ tháng trước?',
+    message: `Hệ thống sẽ tự tạo các buổi học theo đúng thứ trong tuần của ${monthLabel(fromMonth)} sang ${monthLabel(state.currentMonth)} cho ${scopeText} (không ghi đè buổi đã có).`,
+    confirmText: 'Chép lịch ngay'
+  });
+  if (!ok) return;
+  try {
+    const res = await api('sessions/copy-month', {
+      method: 'POST',
+      body: JSON.stringify({ class_id: targetCid, from_month: fromMonth, to_month: state.currentMonth })
+    });
+    await refresh();
+    toast(
+      res.created > 0
+        ? `Đã tạo thêm ${res.created} buổi học cho ${monthLabel(state.currentMonth)}.`
+        : `Lịch ${monthLabel(state.currentMonth)} đã đầy đủ theo tháng trước rồi.`,
+      res.created > 0 ? 'success' : 'info',
+      'Đã đồng bộ lịch tháng'
+    );
+  } catch (err) {
+    toast(err.message || 'Không thể chép lịch từ tháng trước.', 'error');
+  }
+}
+
 async function toggleAllMonthsReport() {
   state.reportAllMonths = !state.reportAllMonths;
   await refresh();

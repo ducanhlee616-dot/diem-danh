@@ -253,6 +253,8 @@ struct NewSession { class_id: i64, title: String, date: String }
 #[derive(Deserialize)]
 struct BatchScheduleInput { class_id: i64, month: String, dates: Vec<String>, #[serde(default)] time_note: String, #[serde(default)] sync_removed: bool }
 #[derive(Deserialize)]
+struct CopyMonthInput { class_id: Option<i64>, from_month: String, to_month: String }
+#[derive(Deserialize)]
 struct CancelSessionInput { cancelled: bool, #[serde(default)] reason: String }
 #[derive(Deserialize)]
 struct Mark {
@@ -410,7 +412,14 @@ fn init_db() -> Connection {
             default_rate INTEGER NOT NULL DEFAULT 0,
             note TEXT NOT NULL DEFAULT '',
             teacher_id INTEGER REFERENCES users(id),
+            weekdays TEXT NOT NULL DEFAULT '',
+            time_slot TEXT NOT NULL DEFAULT '',
             active INTEGER NOT NULL DEFAULT 1
+        );
+        CREATE TABLE IF NOT EXISTS class_months(
+            class_id INTEGER NOT NULL REFERENCES classes(id),
+            month TEXT NOT NULL,
+            PRIMARY KEY(class_id, month)
         );
         CREATE TABLE IF NOT EXISTS students(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -449,6 +458,15 @@ fn init_db() -> Connection {
     ensure_col(&db, "users", "employment_status", "TEXT NOT NULL DEFAULT 'working'");
 
     ensure_col(&db, "classes", "teacher_id", "INTEGER REFERENCES users(id)");
+    ensure_col(&db, "classes", "weekdays", "TEXT NOT NULL DEFAULT ''");
+    ensure_col(&db, "classes", "time_slot", "TEXT NOT NULL DEFAULT ''");
+    let _ = db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS class_months(
+            class_id INTEGER NOT NULL REFERENCES classes(id),
+            month TEXT NOT NULL,
+            PRIMARY KEY(class_id, month)
+        );"
+    );
 
     ensure_col(&db, "students", "class_id", "INTEGER REFERENCES classes(id)");
     ensure_col(&db, "students", "study_status", "TEXT NOT NULL DEFAULT 'studying'");
@@ -865,9 +883,10 @@ async fn add_class(State(db): State<Db>, headers: HeaderMap, Json(input): Json<C
     if input.name.trim().is_empty() || input.default_rate < 0 {
         return Err((StatusCode::BAD_REQUEST, "Tên lớp và học phí không hợp lệ".into()));
     }
+    let (wd_str, t_slot) = parse_weekdays_from_schedule(&input.schedule);
     conn.execute(
-        "INSERT INTO classes(name,schedule,default_rate,note,teacher_id,active) VALUES(?1,?2,?3,?4,?5,1)",
-        params![input.name.trim(), input.schedule.trim(), input.default_rate, input.note.trim(), teacher],
+        "INSERT INTO classes(name,schedule,default_rate,note,teacher_id,weekdays,time_slot,active) VALUES(?1,?2,?3,?4,?5,?6,?7,1)",
+        params![input.name.trim(), input.schedule.trim(), input.default_rate, input.note.trim(), teacher, wd_str, t_slot],
     ).map_err(|_| err())?;
     Ok(Json(serde_json::json!({ "id": conn.last_insert_rowid(), "ok": true })))
 }
@@ -887,14 +906,16 @@ async fn update_class(State(db): State<Db>, headers: HeaderMap, Path(id): Path<i
                 return Err((StatusCode::BAD_REQUEST, "Người phụ trách được chọn không hợp lệ".into()));
             }
         }
+        let (wd_str, t_slot) = parse_weekdays_from_schedule(&input.schedule);
         conn.execute(
-            "UPDATE classes SET name=?1,schedule=?2,default_rate=?3,note=?4,teacher_id=?5 WHERE id=?6 AND active=1",
-            params![input.name.trim(), input.schedule.trim(), input.default_rate, input.note.trim(), teacher, id],
+            "UPDATE classes SET name=?1,schedule=?2,default_rate=?3,note=?4,teacher_id=?5,weekdays=?6,time_slot=?7 WHERE id=?8 AND active=1",
+            params![input.name.trim(), input.schedule.trim(), input.default_rate, input.note.trim(), teacher, wd_str, t_slot, id],
         ).map_err(|_| err())?;
     } else {
+        let (wd_str, t_slot) = parse_weekdays_from_schedule(&input.schedule);
         conn.execute(
-            "UPDATE classes SET name=?1,schedule=?2,default_rate=?3,note=?4 WHERE id=?5 AND active=1",
-            params![input.name.trim(), input.schedule.trim(), input.default_rate, input.note.trim(), id],
+            "UPDATE classes SET name=?1,schedule=?2,default_rate=?3,note=?4,weekdays=?5,time_slot=?6 WHERE id=?7 AND active=1",
+            params![input.name.trim(), input.schedule.trim(), input.default_rate, input.note.trim(), wd_str, t_slot, id],
         ).map_err(|_| err())?;
     }
     Ok(Json(serde_json::json!({ "ok": true })))
@@ -1002,6 +1023,7 @@ async fn list_sessions(State(db): State<Db>, headers: HeaderMap, Query(q): Query
     let u = authenticate(&conn, &headers, &q.token)?;
     check_class(&conn, &u, cid)?;
     let m = clean_month(&q.month).unwrap_or_default();
+    if !m.is_empty() { ensure_recurring_month(&conn, &m, Some(cid)); }
     let mut st = conn
         .prepare(
             "SELECT se.id, se.class_id, c.name, COALESCE(u.full_name, 'Chưa phân công'),
@@ -1031,6 +1053,7 @@ async fn list_calendar(State(db): State<Db>, headers: HeaderMap, Query(q): Query
     let conn = db.lock().map_err(|_| err())?;
     let u = authenticate(&conn, &headers, &q.token)?;
     let m = clean_month(&q.month).unwrap_or_default();
+    if !m.is_empty() { ensure_recurring_month(&conn, &m, q.class_id); }
     let filter_cid = q.class_id.unwrap_or(0);
     let filter_tid = if u.is_admin() { q.teacher_id.unwrap_or(0) } else { u.id };
     let mut st = conn
@@ -1075,6 +1098,146 @@ async fn add_session(State(db): State<Db>, headers: HeaderMap, Json(input): Json
         params![id, input.class_id],
     ).map_err(|_| err())?;
     Ok(Json(serde_json::json!({ "id": id, "ok": true })))
+}
+
+
+fn days_in_month_ym(year: i32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0) { 29 } else { 28 }
+        }
+        _ => 30,
+    }
+}
+
+/* Monday=0, Tuesday=1, ..., Sunday=6 */
+fn monday_weekday(year: i32, month: u32, day: u32) -> u32 {
+    const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    let mut y = year;
+    let m = month as i32;
+    if m < 3 { y -= 1; }
+    let dow = (y + y / 4 - y / 100 + y / 400 + T[(m - 1) as usize] + (day as i32)).rem_euclid(7);
+    ((dow + 6) % 7) as u32
+}
+
+fn parse_ym(ym: &str) -> Option<(i32, u32)> {
+    let s = ym.trim();
+    if s.len() != 7 || s.as_bytes()[4] != b'-' { return None; }
+    let y: i32 = s[0..4].parse().ok()?;
+    let m: u32 = s[5..7].parse().ok()?;
+    if !(1..=12).contains(&m) { return None; }
+    Some((y, m))
+}
+
+/* Parse "T3, T5, T7 · 17:00-19:00" -> ("1,3,5", "17:00-19:00") */
+fn parse_weekdays_from_schedule(schedule: &str) -> (String, String) {
+    let mut parts = schedule.split('·');
+    let day_part = parts.next().unwrap_or("").trim();
+    let time_part = parts.collect::<Vec<_>>().join("·").trim().to_string();
+    let mut wds: BTreeSet<u32> = BTreeSet::new();
+    for raw in day_part.split(|c: char| c == ',' || c == ';' || c == '/' || c.is_whitespace()) {
+        let tok = raw.trim().to_uppercase();
+        let idx = match tok.as_str() {
+            "T2" => Some(0),
+            "T3" => Some(1),
+            "T4" => Some(2),
+            "T5" => Some(3),
+            "T6" => Some(4),
+            "T7" => Some(5),
+            "CN" => Some(6),
+            _ => None,
+        };
+        if let Some(i) = idx { wds.insert(i); }
+    }
+    let wd_str = wds.into_iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+    (wd_str, time_part)
+}
+
+fn parse_wd_set(wd_str: &str) -> BTreeSet<u32> {
+    wd_str
+        .split(',')
+        .filter_map(|s| s.trim().parse::<u32>().ok())
+        .filter(|&d| d <= 6)
+        .collect()
+}
+
+/* Auto-populate recurring monthly sessions for active classes when entering a new month */
+fn ensure_recurring_month(conn: &Connection, month: &str, only_class: Option<i64>) {
+    let Some((y, m)) = parse_ym(month) else { return; };
+    let total_days = days_in_month_ym(y, m);
+    let targets: Vec<(i64, String, String, String)> = {
+        let sql = if only_class.is_some() {
+            "SELECT id, schedule, weekdays, time_slot FROM classes WHERE active=1 AND id=?1"
+        } else {
+            "SELECT id, schedule, weekdays, time_slot FROM classes WHERE active=1"
+        };
+        let Ok(mut stmt) = conn.prepare(sql) else { return; };
+        let res = if let Some(cid) = only_class {
+            stmt.query_map([cid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                .ok()
+                .map(|it| it.filter_map(Result::ok).collect())
+                .unwrap_or_default()
+        } else {
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                .ok()
+                .map(|it| it.filter_map(Result::ok).collect())
+                .unwrap_or_default()
+        };
+        res
+    };
+
+    for (cid, schedule, raw_wd, raw_time) in targets {
+        let already_init: i64 = conn
+            .query_row("SELECT COUNT(*) FROM class_months WHERE class_id=?1 AND month=?2", params![cid, month], |r| r.get(0))
+            .unwrap_or(0);
+        if already_init > 0 { continue; }
+
+        let existing_ses: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sessions WHERE class_id=?1 AND substr(date,1,7)=?2", params![cid, month], |r| r.get(0))
+            .unwrap_or(0);
+        if existing_ses > 0 {
+            let _ = conn.execute("INSERT OR IGNORE INTO class_months(class_id,month) VALUES(?1,?2)", params![cid, month]);
+            continue;
+        }
+
+        let (parsed_wd, parsed_time) = parse_weekdays_from_schedule(&schedule);
+        let wd_source = if !raw_wd.trim().is_empty() { raw_wd } else { parsed_wd };
+        let time_source = if !raw_time.trim().is_empty() { raw_time } else { parsed_time };
+        let wd_set = parse_wd_set(&wd_source);
+        if wd_set.is_empty() {
+            continue;
+        }
+
+        // Persist inferred recurring pattern so future edits stay fast
+        let _ = conn.execute(
+            "UPDATE classes SET weekdays=CASE WHEN weekdays='' THEN ?1 ELSE weekdays END,
+                                 time_slot=CASE WHEN time_slot='' THEN ?2 ELSE time_slot END
+             WHERE id=?3",
+            params![wd_source, time_source, cid],
+        );
+
+        for day in 1..=total_days {
+            let wd = monday_weekday(y, m, day);
+            if wd_set.contains(&wd) {
+                let d_str = format!("{y:04}-{m:02}-{day:02}");
+                let title = format_date_title(&d_str, &time_source);
+                if conn.execute(
+                    "INSERT INTO sessions(class_id,title,date,cancelled,cancel_reason) VALUES(?1,?2,?3,0,'')",
+                    params![cid, title, d_str],
+                ).is_ok() {
+                    let sid = conn.last_insert_rowid();
+                    let _ = conn.execute(
+                        "INSERT OR IGNORE INTO attendance(student_id,session_id,present,leave_type,note)
+                         SELECT id,?1,0,'unexcused','' FROM students WHERE active=1 AND class_id=?2",
+                        params![sid, cid],
+                    );
+                }
+            }
+        }
+        let _ = conn.execute("INSERT OR IGNORE INTO class_months(class_id,month) VALUES(?1,?2)", params![cid, month]);
+    }
 }
 
 fn format_date_title(date: &str, time_note: &str) -> String {
@@ -1129,6 +1292,7 @@ async fn batch_sessions(State(db): State<Db>, headers: HeaderMap, Json(input): J
             created += 1;
         }
     }
+    tx.execute("INSERT OR IGNORE INTO class_months(class_id,month) VALUES(?1,?2)", params![input.class_id, month]).map_err(|_| err())?;
     tx.commit().map_err(|_| err())?;
     Ok(Json(serde_json::json!({ "ok": true, "total": valid_dates.len(), "created": created })))
 }
@@ -1505,6 +1669,86 @@ async fn export_csv(State(db): State<Db>, headers: HeaderMap, Query(q): Query<Cl
     Ok(([(header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()), (header::CONTENT_DISPOSITION, filename)], format!("\u{feff}{csv}")).into_response())
 }
 
+
+async fn copy_month_sessions(State(db): State<Db>, headers: HeaderMap, Json(input): Json<CopyMonthInput>) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let Some((fy, fm)) = parse_ym(&input.from_month) else {
+        return Err((StatusCode::BAD_REQUEST, "Tháng nguồn không hợp lệ".into()));
+    };
+    let Some((ty, tm)) = parse_ym(&input.to_month) else {
+        return Err((StatusCode::BAD_REQUEST, "Tháng đích không hợp lệ".into()));
+    };
+    let from_m = format!("{fy:04}-{fm:02}");
+    let to_m = format!("{ty:04}-{tm:02}");
+    if from_m == to_m {
+        return Err((StatusCode::BAD_REQUEST, "Tháng nguồn và tháng đích phải khác nhau".into()));
+    }
+    let to_days = days_in_month_ym(ty, tm);
+
+    let mut conn = db.lock().map_err(|_| err())?;
+    let u = authenticate(&conn, &headers, &None)?;
+    let target_classes: Vec<(i64, String, String, String)> = if let Some(cid) = input.class_id {
+        check_class(&conn, &u, cid)?;
+        let row = conn.query_row("SELECT id, schedule, weekdays, time_slot FROM classes WHERE id=?1 AND active=1", [cid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .map_err(|_| (StatusCode::NOT_FOUND, "Không tìm thấy lớp học".into()))?;
+        vec![row]
+    } else {
+        let mut st = conn.prepare("SELECT id, schedule, weekdays, time_slot FROM classes WHERE active=1 AND (?1=1 OR teacher_id=?2) ORDER BY id").map_err(|_| err())?;
+        let rows = st.query_map(params![u.is_admin() as i64, u.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(|_| err())?;
+        rows.filter_map(Result::ok).collect()
+    };
+
+    let tx = conn.transaction().map_err(|_| err())?;
+    let mut created_total = 0i64;
+    let mut updated_classes = 0i64;
+
+    for (cid, schedule, raw_wd, raw_time) in target_classes {
+        // Infer weekday set from sessions of from_month first; fallback to saved class weekdays
+        let mut wd_set: BTreeSet<u32> = BTreeSet::new();
+        {
+            let mut st = tx.prepare("SELECT date FROM sessions WHERE class_id=?1 AND substr(date,1,7)=?2").map_err(|_| err())?;
+            let dates = st.query_map(params![cid, from_m], |r| r.get::<_, String>(0)).map_err(|_| err())?;
+            for ds in dates.filter_map(Result::ok) {
+                if ds.len() == 10 {
+                    if let Ok(day) = ds[8..10].parse::<u32>() {
+                        wd_set.insert(monday_weekday(fy, fm, day));
+                    }
+                }
+            }
+        }
+        let (parsed_wd, parsed_time) = parse_weekdays_from_schedule(&schedule);
+        if wd_set.is_empty() {
+            wd_set = parse_wd_set(if !raw_wd.trim().is_empty() { &raw_wd } else { &parsed_wd });
+        }
+        if wd_set.is_empty() { continue; }
+        let time_note = if !raw_time.trim().is_empty() { raw_time } else { parsed_time };
+
+        let mut class_created = 0i64;
+        for day in 1..=to_days {
+            if wd_set.contains(&monday_weekday(ty, tm, day)) {
+                let d_str = format!("{ty:04}-{tm:02}-{day:02}");
+                let exists: i64 = tx.query_row("SELECT COUNT(*) FROM sessions WHERE class_id=?1 AND date=?2", params![cid, d_str], |r| r.get(0)).map_err(|_| err())?;
+                if exists == 0 {
+                    let title = format_date_title(&d_str, &time_note);
+                    tx.execute("INSERT INTO sessions(class_id,title,date,cancelled,cancel_reason) VALUES(?1,?2,?3,0,'')", params![cid, title, d_str]).map_err(|_| err())?;
+                    let sid = tx.last_insert_rowid();
+                    tx.execute(
+                        "INSERT OR IGNORE INTO attendance(student_id,session_id,present,leave_type,note)
+                         SELECT id,?1,0,'unexcused','' FROM students WHERE active=1 AND class_id=?2",
+                        params![sid, cid],
+                    ).map_err(|_| err())?;
+                    class_created += 1;
+                }
+            }
+        }
+        let _ = tx.execute("INSERT OR IGNORE INTO class_months(class_id,month) VALUES(?1,?2)", params![cid, to_m]);
+        created_total += class_created;
+        updated_classes += 1;
+    }
+
+    tx.commit().map_err(|_| err())?;
+    Ok(Json(serde_json::json!({ "ok": true, "created": created_total, "classes": updated_classes })))
+}
+
 #[tokio::main]
 async fn main() {
     let db = Arc::new(Mutex::new(init_db()));
@@ -1523,6 +1767,7 @@ async fn main() {
         .route("/api/students/:id/status", put(set_student_status))
         .route("/api/sessions", get(list_sessions).post(add_session))
         .route("/api/sessions/batch", post(batch_sessions))
+        .route("/api/sessions/copy-month", post(copy_month_sessions))
         .route("/api/sessions/:id", delete(delete_session))
         .route("/api/sessions/:id/cancel", put(cancel_session))
         .route("/api/sessions/:id/roster", get(roster))
