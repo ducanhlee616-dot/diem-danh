@@ -1,0 +1,7 @@
+target/
+.git/
+.env
+diem_danh.db
+diem_danh.db-shm
+diem_danh.db-wal
+*.md
